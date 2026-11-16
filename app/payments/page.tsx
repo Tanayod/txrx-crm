@@ -62,6 +62,7 @@ export default function Payments() {
   const [filterActualMax, setFilterActualMax] = useState('')
   const [filterHasActual, setFilterHasActual] = useState('')
   const [filterSlip, setFilterSlip] = useState('')
+  const [filterConfidential, setFilterConfidential] = useState('')
 
   if (ready && !loaded) { fetchBookings(); fetchBankAccounts(); fetchCompanySettings(); setLoaded(true) }
 
@@ -515,6 +516,8 @@ export default function Payments() {
     if (filterHasActual === 'ไม่มี' && mc?.actual_count > 0) return false
     if (filterSlip === 'มี' && !b._hasSlip) return false
     if (filterSlip === 'ไม่มี' && b._hasSlip) return false
+    if (filterConfidential === 'ลับ' && !b.is_confidential) return false
+    if (filterConfidential === 'ปกติ' && b.is_confidential) return false
     return true
   })
 
@@ -528,6 +531,7 @@ export default function Payments() {
       const grandTotal = getGrandTotal(b)
       return {
         'เลขจอง': b.case_number,
+        'ประเภทงาน': b.is_confidential ? 'งานลับ' : 'ปกติ',
         'ลูกค้า': b.customers?.customer_name,
         'วันที่': b.booking_date,
         'จำนวนแรงงาน': p?.worker_count || mc?.actual_count || 0,
@@ -557,7 +561,7 @@ export default function Payments() {
   const clearFilters = () => {
     setSearch(''); setFilterDateFrom(getDefaultFrom()); setFilterDateTo(''); setFilterStatus(''); setFilterMethod('')
     setFilterBookedMin(''); setFilterBookedMax('')
-    setFilterActualMin(''); setFilterActualMax(''); setFilterHasActual(''); setFilterSlip('')
+    setFilterActualMin(''); setFilterActualMax(''); setFilterHasActual(''); setFilterSlip(''); setFilterConfidential('')
     fetchBookings(getDefaultFrom(), '')
   }
 
@@ -670,6 +674,15 @@ export default function Payments() {
                 <option value="ไม่มี">ยังไม่แนบสลิป</option>
               </select>
             </div>
+            <div>
+              <label className="text-xs text-gray-400 mb-1 block">ประเภทงาน</label>
+              <select value={filterConfidential} onChange={(e) => setFilterConfidential(e.target.value)}
+                className="w-full border border-gray-200 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4338CA]">
+                <option value="">ทั้งหมด</option>
+                <option value="ลับ">🔒 งานลับเท่านั้น</option>
+                <option value="ปกติ">งานปกติ (ไม่รวมงานลับ)</option>
+              </select>
+            </div>
           </div>
           <div className="flex justify-between items-center mt-3 pt-2 border-t border-gray-50">
             <p className="text-xs text-gray-400">พบ <span className="font-semibold text-gray-600">{filtered.length}</span> รายการ</p>
@@ -711,7 +724,10 @@ export default function Payments() {
             const grandTotal = getGrandTotal(b)
             return (
               <div key={b.id} className="grid grid-cols-11 gap-2 px-5 py-3.5 border-b border-gray-50 text-sm hover:bg-blue-50/30 transition-colors items-center">
-                <span className="text-xs text-gray-400 font-mono">{b.case_number}</span>
+                <span className="text-xs text-gray-400 font-mono">
+                  {b.case_number}
+                  {b.is_confidential && <span className="block w-fit mt-0.5 text-[10px] bg-gray-900 text-white px-1.5 py-0.5 rounded font-semibold font-sans" title="งานลับ — ทีมแพทย์ไม่เห็น">🔒 ลับ</span>}
+                </span>
                 <div>
                   <p className="font-medium text-gray-800 text-xs">{b.customers?.customer_name}</p>
                   {b.customers?.type === 'credit' && <p className="text-xs text-amber-500">เครดิต</p>}
