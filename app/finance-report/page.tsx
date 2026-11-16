@@ -22,6 +22,7 @@ export default function FinanceReport() {
   const [filterCustomer, setFilterCustomer] = useState('')
   const [filterStatus, setFilterStatus] = useState('')
   const [filterSlip, setFilterSlip] = useState('')
+  const [filterConfidential, setFilterConfidential] = useState('')
 
   if (ready && !loaded) { fetchReport(); setLoaded(true) }
 
@@ -32,7 +33,7 @@ export default function FinanceReport() {
     let from = 0
     while (true) {
       let q = supabase.from('bookings')
-        .select('id, case_number, booking_date, booked_count, location_name, customers(customer_name, type), medical_cases(actual_count), payments(id, total_amount, amount_received, payment_status, method, invoice_no, ref_no, wht_amount, credit_used, credit_deposited), special_exams(*, special_exam_items(*))')
+        .select('id, case_number, is_confidential, booking_date, booked_count, location_name, customers(customer_name, type), medical_cases(actual_count), payments(id, total_amount, amount_received, payment_status, method, invoice_no, ref_no, wht_amount, credit_used, credit_deposited), special_exams(*, special_exam_items(*))')
         .order('booking_date', { ascending: false })
       if (filterDateFrom) q = q.gte('booking_date', filterDateFrom)
       if (filterDateTo) q = q.lte('booking_date', filterDateTo)
@@ -93,6 +94,7 @@ export default function FinanceReport() {
       return {
         id: b.id,
         case_number: b.case_number,
+        is_confidential: !!b.is_confidential,
         booking_date: b.booking_date,
         customer_name: b.customers?.customer_name || '-',
         location_name: b.location_name || '-',
@@ -128,6 +130,8 @@ export default function FinanceReport() {
     if (filterStatus && r.pay_type !== filterStatus) return false
     if (filterSlip === 'มี' && !r.has_slip) return false
     if (filterSlip === 'ไม่มี' && r.has_slip) return false
+    if (filterConfidential === 'ลับ' && !r.is_confidential) return false
+    if (filterConfidential === 'ปกติ' && r.is_confidential) return false
     return true
   })
 
@@ -165,7 +169,7 @@ export default function FinanceReport() {
 
   const exportExcel = () => {
     const exRows = filtered.map(r => ({
-      'เลขจอง': r.case_number, 'วันที่': r.booking_date,
+      'เลขจอง': r.case_number, 'ประเภทงาน': r.is_confidential ? 'งานลับ' : 'ปกติ', 'วันที่': r.booking_date,
       'ลูกค้า': r.customer_name, 'สถานที่': r.location_name,
       'จำนวน (คน)': r.actual_count, 
       'ตรวจพิเศษ (คน)': r.special_workers,
@@ -258,7 +262,7 @@ export default function FinanceReport() {
 
         {/* Filters */}
         <div className="bg-white border border-gray-100 rounded-xl p-4 mb-4 shadow-sm">
-          <div className="grid grid-cols-5 gap-3">
+          <div className="grid grid-cols-6 gap-3">
             <div>
               <label className="text-xs text-gray-400 mb-1 block">วันที่เริ่ม</label>
               <input type="date" value={filterDateFrom} onChange={(e) => setFilterDateFrom(e.target.value)}
@@ -300,10 +304,19 @@ export default function FinanceReport() {
                 <option value="ไม่มี">ยังไม่แนบสลิป</option>
               </select>
             </div>
+            <div>
+              <label className="text-xs text-gray-400 mb-1 block">ประเภทงาน</label>
+              <select value={filterConfidential} onChange={(e) => setFilterConfidential(e.target.value)}
+                className="w-full border border-gray-200 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#4338CA]">
+                <option value="">ทั้งหมด</option>
+                <option value="ลับ">🔒 งานลับเท่านั้น</option>
+                <option value="ปกติ">งานปกติ (ไม่รวมงานลับ)</option>
+              </select>
+            </div>
           </div>
           <div className="flex justify-between items-center mt-3 pt-3 border-t border-gray-50">
             <p className="text-xs text-gray-400">{loading ? 'กำลังโหลด...' : `แสดง ${filtered.length} จาก ${rows.length} รายการ`}</p>
-            <button onClick={() => { setFilterCustomer(''); setFilterStatus(''); setFilterSlip('') }}
+            <button onClick={() => { setFilterCustomer(''); setFilterStatus(''); setFilterSlip(''); setFilterConfidential('') }}
               className="text-xs text-[#4338CA] hover:underline">ล้างตัวกรอง</button>
           </div>
         </div>
@@ -330,6 +343,7 @@ export default function FinanceReport() {
             <div key={r.id} className={`grid grid-cols-12 gap-2 px-4 py-3 border-b border-gray-50 text-xs hover:bg-blue-50/20 items-center ${i % 2 !== 0 ? 'bg-gray-50/30' : ''}`}>
               <div className="col-span-2">
                 <p className="font-mono text-gray-500">{r.case_number}</p>
+                {r.is_confidential && <span className="inline-block mt-0.5 text-[10px] bg-gray-900 text-white px-1.5 py-0.5 rounded font-semibold" title="งานลับ — ทีมแพทย์ไม่เห็น">🔒 ลับ</span>}
                 <p className="text-gray-400">{r.booking_date}</p>
               </div>
               <div className="col-span-2">
