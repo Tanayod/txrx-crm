@@ -165,9 +165,12 @@ export default function Dashboard() {
   const [filterMonth, setFilterMonth] = useState(`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`)
   const [filterDateFrom, setFilterDateFrom] = useState('')
   const [filterDateTo, setFilterDateTo] = useState('')
+  const [filterYear, setFilterYear] = useState('')
+  const [yearOptions, setYearOptions] = useState<number[]>([now.getFullYear()])
 
   const getDateRange = () => {
     if (filterDateFrom && filterDateTo) return { from: filterDateFrom, to: filterDateTo }
+    if (filterYear) return { from: `${filterYear}-01-01`, to: `${filterYear}-12-31` }
     if (filterMonth) {
       const [y, m] = filterMonth.split('-').map(Number)
       const from = `${y}-${String(m).padStart(2,'0')}-01`
@@ -185,6 +188,25 @@ export default function Dashboard() {
     const today = new Date(); today.setHours(0,0,0,0)
     const todayStr = localDateStr(today)
     const { from, to } = getDateRange()
+
+    // ปีให้เลือกในตัวกรองรายปี: ตั้งแต่ปีของจองแรกสุดจนถึงปีนี้
+    const { data: firstBooking } = await supabase.from('bookings').select('booking_date').order('booking_date', { ascending: true }).limit(1)
+    const firstYear = Number(firstBooking?.[0]?.booking_date?.slice(0, 4)) || today.getFullYear()
+    setYearOptions(Array.from({ length: today.getFullYear() - firstYear + 1 }, (_, i) => today.getFullYear() - i))
+
+    // ดึงทุกหน้า (Supabase คืนได้ครั้งละ 1000 แถว — ช่วงรายปีเกินแน่นอน)
+    const fetchAllPages = async (build: () => any) => {
+      let out: any[] = []
+      let pageFrom = 0
+      while (true) {
+        const { data: chunk } = await build().range(pageFrom, pageFrom + 999)
+        if (!chunk || chunk.length === 0) break
+        out = [...out, ...chunk]
+        if (chunk.length < 1000) break
+        pageFrom += 1000
+      }
+      return out
+    }
 
     // DTD
     const yesterday = new Date(today); yesterday.setDate(today.getDate()-1)
@@ -222,18 +244,26 @@ export default function Dashboard() {
     const mtdPrevAvg = lastMTotal / daysInLastMonth
 
     // Range Bookings
-    let rangeQuery = supabase.from('bookings').select('*, customers(customer_name), medical_cases(*), payments(*), special_exams(*)')
-    if (from) rangeQuery = rangeQuery.gte('booking_date', from)
-    if (to) rangeQuery = rangeQuery.lte('booking_date', to)
-    const { data: rangeData } = await rangeQuery.order('booking_date', { ascending: false })
+    const rangeData = await fetchAllPages(() => {
+      let q = supabase.from('bookings').select('*, customers(customer_name), medical_cases(*), payments(*), special_exams(*)')
+      if (from) q = q.gte('booking_date', from)
+      if (to) q = q.lte('booking_date', to)
+      return q.order('booking_date', { ascending: false }).order('id')
+    })
 
-    const f = new Date(from), t2 = new Date(to)
-    const rangeDiff = t2.getTime() - f.getTime()
-    const prevFrom = new Date(f.getTime() - rangeDiff - 86400000).toISOString().slice(0,10)
-    const prevTo = new Date(f.getTime() - 86400000).toISOString().slice(0,10)
-    let prevQuery = supabase.from('bookings').select('service_type, booked_count, sim_count, customers(customer_name), medical_cases(actual_count), payments(amount_received), special_exams(total_workers)')
-    prevQuery = prevQuery.gte('booking_date', prevFrom).lte('booking_date', prevTo)
-    const { data: prevData } = await prevQuery
+    // ช่วงเทียบ: รายปี → ปีก่อนหน้าทั้งปี, อื่นๆ → ช่วงก่อนหน้าที่ยาวเท่ากัน
+    let prevFrom: string, prevTo: string
+    if (filterYear && !(filterDateFrom && filterDateTo)) {
+      prevFrom = `${Number(filterYear) - 1}-01-01`; prevTo = `${Number(filterYear) - 1}-12-31`
+    } else {
+      const f = new Date(from), t2 = new Date(to)
+      const rangeDiff = t2.getTime() - f.getTime()
+      prevFrom = new Date(f.getTime() - rangeDiff - 86400000).toISOString().slice(0,10)
+      prevTo = new Date(f.getTime() - 86400000).toISOString().slice(0,10)
+    }
+    const prevData = await fetchAllPages(() => supabase.from('bookings')
+      .select('service_type, booked_count, sim_count, customers(customer_name), medical_cases(actual_count), payments(amount_received), special_exams(total_workers)')
+      .gte('booking_date', prevFrom).lte('booking_date', prevTo).order('id'))
 
     // คำนวณ 4 เสาหลัก
     const totalBooked = rangeData?.reduce((s,b) => s + (b.booked_count || 0), 0) || 0
@@ -1225,16 +1255,23 @@ export default function Dashboard() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 rounded-xl bg-white/10 backdrop-blur-sm border border-white/15 p-2">
+              <select value={filterYear}
+                onChange={(e) => { setFilterYear(e.target.value); if (e.target.value) { setFilterMonth(''); setFilterDateFrom(''); setFilterDateTo('') } }}
+                className="rounded-lg px-3 py-2 text-sm bg-white text-slate-700 border-0 focus:outline-none focus:ring-2 focus:ring-white/60">
+                <option value="">รายปี…</option>
+                {yearOptions.map(y => <option key={y} value={y}>ทั้งปี {y}</option>)}
+              </select>
+              <span className="text-white/50 text-xs">หรือ</span>
               <input type="month" value={filterMonth}
-                onChange={(e) => { setFilterMonth(e.target.value); setFilterDateFrom(''); setFilterDateTo('') }}
+                onChange={(e) => { setFilterMonth(e.target.value); setFilterYear(''); setFilterDateFrom(''); setFilterDateTo('') }}
                 className="rounded-lg px-3 py-2 text-sm bg-white text-slate-700 border-0 focus:outline-none focus:ring-2 focus:ring-white/60" />
               <span className="text-white/50 text-xs">หรือ</span>
               <input type="date" value={filterDateFrom}
-                onChange={(e) => { setFilterDateFrom(e.target.value); setFilterMonth('') }}
+                onChange={(e) => { setFilterDateFrom(e.target.value); setFilterMonth(''); setFilterYear('') }}
                 className="rounded-lg px-3 py-2 text-sm bg-white text-slate-700 border-0 focus:outline-none focus:ring-2 focus:ring-white/60" />
               <span className="text-white/50 text-xs">–</span>
               <input type="date" value={filterDateTo}
-                onChange={(e) => { setFilterDateTo(e.target.value); setFilterMonth('') }}
+                onChange={(e) => { setFilterDateTo(e.target.value); setFilterMonth(''); setFilterYear('') }}
                 className="rounded-lg px-3 py-2 text-sm bg-white text-slate-700 border-0 focus:outline-none focus:ring-2 focus:ring-white/60" />
               <button onClick={handleFilter}
                 className="bg-white text-indigo-700 hover:bg-indigo-50 font-semibold px-4 py-2 rounded-lg text-sm flex items-center gap-1.5 transition-colors">
