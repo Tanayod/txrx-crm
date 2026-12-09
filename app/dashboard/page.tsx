@@ -167,6 +167,8 @@ export default function Dashboard() {
   const [filterDateTo, setFilterDateTo] = useState('')
   const [filterYear, setFilterYear] = useState('')
   const [yearOptions, setYearOptions] = useState<number[]>([now.getFullYear()])
+  // ป้าย "เทียบกับ…" ตามช่วงที่โหลดจริงล่าสุด (ไม่เปลี่ยนจนกว่าจะกดอัปเดต)
+  const [cmpLabel, setCmpLabel] = useState('เทียบเดือนก่อน')
 
   const getDateRange = () => {
     if (filterDateFrom && filterDateTo) return { from: filterDateFrom, to: filterDateTo }
@@ -202,8 +204,7 @@ export default function Dashboard() {
         const { data: chunk } = await build().range(pageFrom, pageFrom + 999)
         if (!chunk || chunk.length === 0) break
         out = [...out, ...chunk]
-        if (chunk.length < 1000) break
-        pageFrom += 1000
+        pageFrom += chunk.length // ไม่หยุดที่ < 1000 เผื่อเซิร์ฟเวอร์ตั้ง max rows ต่ำกว่า — หยุดเมื่อได้หน้าว่างเท่านั้น
       }
       return out
     }
@@ -255,7 +256,9 @@ export default function Dashboard() {
     let prevFrom: string, prevTo: string
     if (filterYear && !(filterDateFrom && filterDateTo)) {
       prevFrom = `${Number(filterYear) - 1}-01-01`; prevTo = `${Number(filterYear) - 1}-12-31`
+      setCmpLabel(`เทียบทั้งปี ${Number(filterYear) - 1}`)
     } else {
+      setCmpLabel(filterDateFrom && filterDateTo ? 'เทียบช่วงก่อน' : 'เทียบเดือนก่อน')
       const f = new Date(from), t2 = new Date(to)
       const rangeDiff = t2.getTime() - f.getTime()
       prevFrom = new Date(f.getTime() - rangeDiff - 86400000).toISOString().slice(0,10)
@@ -644,7 +647,6 @@ export default function Dashboard() {
   const maxCust = (topCustomers[0]?.count as number) || 1
   const fmtPct = (n: number) => `${n > 0 && n < 10 ? n.toFixed(1) : Math.round(n)}%`
   const fmtBaht = (n: number) => `฿${Math.round(n || 0).toLocaleString()}`
-  const cmpLabel = (filterDateFrom && filterDateTo) ? 'เทียบช่วงก่อน' : 'เทียบเดือนก่อน'
   const pctOfActual = (n: number) => (kpi.rangeTotal > 0 ? (n / kpi.rangeTotal) * 100 : 0)
   const specialPct = pctOfActual(kpi.rangeSpecialWorkers)
   const simPct = pctOfActual(kpi.rangeSim)
